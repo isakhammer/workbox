@@ -2,11 +2,13 @@
 """Open the next/previous PDF in the invoking Zathura window via D-Bus."""
 
 import ast
+import fcntl
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 
 def run(*args):
@@ -56,16 +58,54 @@ def natural_key(path):
             for part in re.split(r'(\d+)', path.name)]
 
 
-def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ('next', 'previous'):
-        raise ValueError('Usage: zathura-pdf-neighbor.py next|previous')
-    pid = invoking_pid()
-    bus = 'org.pwmt.zathura.PID-{}'.format(pid)
+def filename_on_bus(bus):
     response = call(bus, 'org.freedesktop.DBus.Properties.Get',
                     'org.pwmt.zathura', 'filename')
     if not (response.startswith('(<') and response.endswith('>,)')):
         raise RuntimeError('Unexpected Zathura filename response: ' + response)
-    filename = ast.literal_eval(response[2:-3])
+    return ast.literal_eval(response[2:-3])
+
+
+def document_bus(filename):
+    try:
+        pid = invoking_pid()
+        bus = 'org.pwmt.zathura.PID-{}'.format(pid)
+        current = filename_on_bus(bus) if filename else None
+        if not filename or current.split() == filename.split():
+            return bus
+    except (RuntimeError, subprocess.SubprocessError):
+        if not filename:
+            raise
+
+    # Native Wayland windows have no X11 window ID. Match the path Zathura
+    # passed with $FILE and avoid guessing if two windows show that same PDF.
+    response = run('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+                   '--object-path', '/org/freedesktop/DBus',
+                   '--method', 'org.freedesktop.DBus.ListNames')
+    names, = ast.literal_eval(response)
+    matches = []
+    for bus in names:
+        if bus.startswith('org.pwmt.zathura.PID-'):
+            try:
+                if filename_on_bus(bus) == filename:
+                    matches.append(bus)
+            except subprocess.SubprocessError:
+                continue
+    if len(matches) != 1:
+        raise RuntimeError('Could not identify a unique Zathura window for ' + filename)
+    return matches[0]
+
+
+def open_document(bus, target):
+    # The viewer retains the last fit choice, or width after manual zoom.
+    # INT_MIN asks for the page remembered by this window (page 1 if unseen).
+    # Do not inject keys or reset adjust-open when moving between PDFs.
+    if call(bus, 'org.pwmt.zathura.OpenDocument', str(target), '', 'int32 -2147483648') != '(true,)':
+        raise RuntimeError('Zathura could not open ' + str(target))
+
+
+def navigate(bus, delta):
+    filename = filename_on_bus(bus)
     if not isinstance(filename, str) or not filename:
         return
     current = Path(filename).absolute()
@@ -74,22 +114,36 @@ def main():
                    key=natural_key)
     if len(files) < 2:
         return
-    delta = 1 if sys.argv[1] == 'next' else -1
     try:
         index = files.index(current)
         target = files[(index + delta) % len(files)]
     except ValueError:
         target = files[0 if delta > 0 else -1]
-    result = call(bus, 'org.pwmt.zathura.OpenDocument', str(target), '', '0')
-    if result != '(true,)':
-        raise RuntimeError('Zathura could not open ' + str(target))
-    if delta > 0:
-        # Run the actual a binding after loading, without changing adjust-open.
-        windows = run('xdotool', 'search', '--all', '--onlyvisible',
-                      '--pid', str(pid), '--class', 'Zathura').splitlines()
-        if not windows:
-            raise RuntimeError('Could not find the Zathura window to fit the page')
-        run('xdotool', 'key', '--window', windows[0], 'a')
+    open_document(bus, target)
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ('next', 'previous'):
+        raise ValueError('Usage: zathura-pdf-neighbor.py next|previous [current-pdf]')
+    # Older Zathura splits expanded file paths at spaces; newer versions
+    # pass the entire path. Read the exact path back from the selected viewer.
+    filename = ' '.join(sys.argv[2:]) or None
+    bus = document_bus(filename)
+    delta = 1 if sys.argv[1] == 'next' else -1
+
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or Path.home() / '.cache')
+    locks = runtime / 'workbox-zathura'
+    locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (locks / (bus + '.lock')).open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        navigate(bus, delta)
+        # OpenDocument returns before rendering finishes. Drop key repeats
+        # briefly so an older renderer is less likely to crash on close.
+        if os.environ.get('WORKBOX_ZATHURA_RENDER_WAIT') != '1':
+            time.sleep(0.75)
 
 
 if __name__ == '__main__':

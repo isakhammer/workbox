@@ -1,0 +1,80 @@
+--- a/zathura/render.c
++++ b/zathura/render.c
+@@ -17,7 +17,7 @@
+ typedef struct private_s {
+   GThreadPool* pool; /**< Pool of threads */
+   GMutex mutex; /**< Render lock */
+-  volatile bool about_to_close; /**< Render thread is to be freed */
++  gint about_to_close; /**< Render thread is to be freed */
+ 
+   /**
+    * recolor information
+@@ -420,7 +420,12 @@
+ {
+   g_return_if_fail(ZATHURA_IS_RENDERER(renderer));
+   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
+-  priv->about_to_close = true;
++  g_atomic_int_set(&priv->about_to_close, true);
++  if (priv->pool != NULL) {
++    // Let queued jobs drop their references and wait for the active job.
++    g_thread_pool_free(priv->pool, FALSE, TRUE);
++    priv->pool = NULL;
++  }
+ }
+ 
+ 
+@@ -430,6 +435,10 @@
+   g_return_if_fail(ZATHURA_IS_RENDER_REQUEST(request));
+ 
+   ZathuraRenderRequestPrivate* request_priv = zathura_render_request_get_instance_private(request);
++  ZathuraRendererPrivate* renderer_priv = zathura_renderer_get_instance_private(request_priv->renderer);
++  if (renderer_priv->pool == NULL) {
++    return;
++  }
+   g_mutex_lock(&request_priv->jobs_mutex);
+ 
+   bool unfinished_jobs = false;
+@@ -513,14 +522,11 @@
+   ZathuraRenderRequestPrivate* request_priv = zathura_render_request_get_instance_private(job->request);
+   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(request_priv->renderer);
+ 
+-  if (priv->about_to_close == false && job->aborted == false) {
++  if (g_atomic_int_get(&priv->about_to_close) == false && job->aborted == false) {
+     /* emit the signal */
+     girara_debug("Emitting signal for page %d",
+         zathura_page_get_index(request_priv->page) + 1);
+     g_signal_emit(job->request, request_signals[REQUEST_COMPLETED], 0, ecs->surface);
+-  } else {
+-    girara_debug("Rendering of page %d aborted",
+-        zathura_page_get_index(request_priv->page) + 1);
+   }
+   /* mark the request as done */
+   remove_job_and_free(job);
+@@ -846,7 +852,7 @@
+   }
+ 
+   /* before recoloring, check if we've been aborted */
+-  if (priv->about_to_close == true || job->aborted == true) {
++  if (g_atomic_int_get(&priv->about_to_close) == true || job->aborted == true) {
+     girara_debug("Rendering of page %d aborted",
+                  zathura_page_get_index(request_priv->page) + 1);
+     remove_job_and_free(job);
+@@ -879,7 +885,7 @@
+   g_return_if_fail(ZATHURA_IS_RENDERER(renderer));
+ 
+   ZathuraRendererPrivate* priv = zathura_renderer_get_instance_private(renderer);
+-  if (priv->about_to_close == true || job->aborted == true) {
++  if (g_atomic_int_get(&priv->about_to_close) == true || job->aborted == true) {
+     /* back out early */
+     remove_job_and_free(job);
+     return;
+--- a/zathura/main.c
++++ b/zathura/main.c
+@@ -128,6 +128,7 @@
+ {
+ 
+   init_locale();
++  g_setenv("WORKBOX_ZATHURA_RENDER_WAIT", "1", TRUE);
+ 
+   /* parse command line arguments */
+   gchar* config_dir     = NULL;

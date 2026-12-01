@@ -67,12 +67,23 @@ To share the configuration with host Ranger, back up `~/.config/ranger` and
 symlink it to this repository's `config/ranger` directory. Both then use the
 same key bindings, preview scripts, and shell integration.
 
-With the shared Zathura configuration, `n` opens the next PDF in the current document's
-folder and `p` opens the previous one, in the same window. Files are sorted
-naturally by filename and navigation wraps at the ends. Printing is `Ctrl+p`.
-After `n`, Zathura also runs `a` to fit the whole page in the window.
-Type `se` (without a colon) to edit `zathurarc` in Neovim in a terminal window.
-The former `s` (fit-to-width) action is available as `sw`.
+In Zathura, Page Down opens the next PDF in the folder, and Page Up opens the previous
+one. Both reuse the same window and wrap at the ends, keeping the last fit choice
+(`a` for the whole page or `s` for width). Returning to a PDF restores the page
+where you left it in that window. This memory resets when the window closes.
+After manual zoom, the next PDF fits the width. New windows also default to width.
+Page Up and Page Down switch between PDF files in the same folder, not pages
+inside one PDF. If that folder contains only one PDF, these keys leave it open.
+Use `j`/`k` or `Ctrl+d`/`Ctrl+u` to move within that PDF.
+`n` repeats the search within the current PDF.
+Use `a` or `Ctrl+a` to fit the whole page and `s` or `Ctrl+s` to fit the width.
+These fit keys and `J`/`K` zoom work in both windowed and F11 fullscreen mode.
+The status bar has its own space so it does not cover the fitted page.
+Use `j` and `k` to scroll, `Ctrl+d` or `d` to scroll half a page down, and
+`Ctrl+u` or `u` to scroll half a page up. `J` and `K` zoom out and in.
+`D` toggles the two-page view, `r` reloads the PDF, and `R` rotates it.
+Uppercase `N` still moves to the previous search result after searching with
+`/`. Type `ge` (without a colon) to edit `zathurarc` in Neovim.
 
 ## Updating Neovim and VimTeX
 Neovim is pinned to v0.12.6 in `Dockerfile`, with SHA-256 checksums for both
@@ -125,3 +136,25 @@ Use `wb local` for the expanded image. To start its JupyterLab server, run
 
 
 
+
+## Zathura fitting
+
+The viewer build applies `dependencies/zathura-fit-view-*.patch` alongside the
+renderer shutdown patch. It reserves space for the bottom bars and carries the
+session's fit choice across PDF changes, including previously opened files.
+Page positions are held in memory per window and cleared when it closes.
+Rebuild Workbox after changing these patches; configuration is shared immediately,
+but an already running viewer keeps its loaded key bindings until it is reopened.
+
+
+Run `python3 tests/zathura-view.py /path/to/zathura` from an X11 desktop to check
+fitting, widening and shrinking the window, fullscreen zoom, the actual
+Page Up/Page Down bindings with long filenames and spaces, reload, page memory
+and reset on close.
+The check requires a C compiler, `xdotool`, `gdbus`, and the PDF plugin; it opens
+and closes a temporary viewer window.
+
+Open issue: The Zathura PDF window once became extremely wide and could not be
+made narrower. The trigger is unknown. This has not been reproduced; the
+regression check now covers widening, manual zoom, dual-page view and shrinking.
+Do not treat this report as resolved until the original behavior is reproduced.

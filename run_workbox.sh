@@ -31,12 +31,24 @@ function run_workbox_jupyter()  {
 
 
 function run_workbox()  {
+  local kitty_version
+  local -a kitty_env=()
+  # Kitty versions before 0.33 can send Backspace on both press and release.
+  # In a Kitty terminal, read the host version and compare its minor number
+  # as decimal. Pass the flag to Neovim so it can disable release reporting.
+  # An empty array adds no Docker arguments when the workaround is skipped.
+  if [[ "${TERM:-}" == xterm-kitty ]] && kitty_version=$(kitty --version 2>/dev/null) \
+     && [[ "$kitty_version" =~ ^kitty[[:space:]]+0\.([0-9]+)\. ]] \
+     && (( 10#${BASH_REMATCH[1]} < 33 )); then
+    kitty_env=(-e WORKBOX_LEGACY_KITTY=1)
+  fi
   image_name=$IMAGE_NAME
   xhost +local:root
   XSOCK=/tmp/.X11-unix
   docker run -it --rm \
      -e DISPLAY="$DISPLAY" \
      -e TERM="${TERM:-xterm-256color}" \
+     "${kitty_env[@]}" \
      --privileged \
      -v "$PWD/:/root/code" \
      -v "$WORKBOX_DIR/:/root/workbox" \

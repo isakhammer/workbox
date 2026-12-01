@@ -4,7 +4,7 @@ set -euo pipefail
 workbox_root=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
 case "${1:-}" in
     next|previous)
-        exec python3 "$workbox_root/config/zathura-pdf-neighbor.py" "$1"
+        exec python3 "$workbox_root/config/zathura-pdf-neighbor.py" "$@"
         ;;
     edit)
         if command -v kitty >/dev/null 2>&1; then

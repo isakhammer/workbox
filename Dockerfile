@@ -1,3 +1,29 @@
+ARG ZATHURA_BUILD_BASE=ubuntu:24.04
+FROM ${ZATHURA_BUILD_BASE} AS zathura-builder
+ARG ZATHURA_VERSION=0.5.4
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         build-essential meson ninja-build pkg-config gettext libgirara-dev \
+         libgtk-3-dev libsqlite3-dev libsynctex-dev libseccomp-dev libmagic-dev libjson-glib-dev \
+         ca-certificates curl
+COPY dependencies/zathura-render-wait-*.patch dependencies/zathura-fit-view-*.patch /tmp/
+WORKDIR /src
+RUN case "$ZATHURA_VERSION" in \
+      0.4.9) sha256=fc30c42cd660d993bce8758e22e4ba8078761d51f1e29494e7a0d37a8a3e5e57 ;; \
+      0.5.4) sha256=a3037f7aa94d4096bfd97069f62ffcdca9f06431e8663548c1cd6b945c556f32 ;; \
+      *) echo "Unsupported Zathura version: $ZATHURA_VERSION" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL --retry 3 \
+         "https://archive.ubuntu.com/ubuntu/pool/universe/z/zathura/zathura_${ZATHURA_VERSION}.orig.tar.xz" \
+         -o /tmp/zathura.tar.xz \
+    && echo "$sha256  /tmp/zathura.tar.xz" | sha256sum --check \
+    && tar -xf /tmp/zathura.tar.xz --strip-components=1 \
+    && patch -p1 < "/tmp/zathura-render-wait-$ZATHURA_VERSION.patch" \
+    && patch -p1 < "/tmp/zathura-fit-view-$ZATHURA_VERSION.patch" \
+    && meson setup build --prefix=/usr --libdir="lib/$(gcc -print-multiarch)" \
+         --buildtype=release -Dmanpages=disabled -Dtests=disabled \
+    && ninja -C build zathura
+
 FROM ubuntu:24.04
 LABEL maintainer="Isak Hammer"
 
@@ -54,6 +80,7 @@ RUN python3 -m pip install --break-system-packages -r "$DEP_DIR/requirements.txt
          python3 -m pip install --break-system-packages numpy scipy sympy matplotlib pandas ffmpeg-python jupyterlab ipywidgets ngsolve xfem casadi autograd webgui_jupyter_widgets; \
        fi
 
+COPY --from=zathura-builder /src/build/zathura /usr/local/bin/zathura
 RUN mkdir -p ~/.config/zathura \
     && ln -s "$CONFIG_DIR/zathurarc" ~/.config/zathura/zathurarc
 

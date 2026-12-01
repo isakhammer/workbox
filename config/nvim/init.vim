@@ -2,6 +2,19 @@ let mapleader =","
 map <Space> <Nop>
 map <Space> <leader>
 
+" Older Kitty sends Backspace on both press and release in event reporting mode.
+if $WORKBOX_LEGACY_KITTY ==# '1' && exists('*nvim_ui_send')
+    augroup workbox_legacy_kitty
+        autocmd!
+        autocmd UIEnter * call nvim_ui_send("\e[=2;3u")
+    augroup END
+
+    " Older Kitty shows Neovim's OSC 9;4 progress updates as notifications.
+    if exists('#nvim.progress#Progress')
+        autocmd! nvim.progress Progress
+    endif
+endif
+
 if ! filereadable(system('echo -n "${XDG_CONFIG_HOME:-$HOME/.config}/nvim/autoload/plug.vim"'))
 	echo "Downloading junegunn/vim-plug to manage plugins..."
 	silent !mkdir -p ${XDG_CONFIG_HOME:-$HOME/.config}/nvim/autoload/
@@ -205,8 +218,9 @@ set spellfile+=~/workbox/config/nvim/spell/en.utf-8.add
 
 set spelllang=en
 
-" Norwegian
-map <leader>nb :set spelllang=nb
+" Switch spelling and the personal word list for the current buffer.
+nnoremap <leader>nb :setlocal spell spelllang=nb spellfile=~/workbox/config/nvim/spell/nb.utf-8.add<CR>
+nnoremap <leader>en :setlocal spell spelllang=en spellfile=~/workbox/config/nvim/spell/en.utf-8.add<CR>
 inoremap <C-l> <c-g>u<Esc>[s1z=`]a<c-g>u
 inoremap <C-l> <c-g>u<Esc>[s1z=`]a<c-g>u
 

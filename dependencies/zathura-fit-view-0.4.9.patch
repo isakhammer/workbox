@@ -1,0 +1,123 @@
+--- a/zathura/zathura.c
++++ b/zathura/zathura.c
+@@ -96,6 +96,7 @@
+   /* global settings */
+   zathura->global.search_direction = FORWARD;
+   zathura->global.sandbox = ZATHURA_SANDBOX_NORMAL;
++  zathura->global.page_history = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+ 
+   /* plugins */
+   zathura->plugins.manager = zathura_plugin_manager_new();
+@@ -212,6 +213,17 @@
+   if (girara_session_init(zathura->ui.session, "zathura") == false) {
+     girara_error("Failed to initialize girara.");
+     return false;
++  }
++
++  /* Reserve space for Girara's bottom bars instead of covering the PDF.
++   * The viewport adjustments then describe the actual visible page area. */
++  GtkWidget* bottom_box = gtk_widget_get_parent(zathura->ui.session->gtk.statusbar);
++  GtkWidget* overlay = gtk_widget_get_parent(bottom_box);
++  if (GTK_IS_OVERLAY(overlay)) {
++    g_object_ref(bottom_box);
++    gtk_container_remove(GTK_CONTAINER(overlay), bottom_box);
++    gtk_box_pack_end(zathura->ui.session->gtk.box, bottom_box, FALSE, FALSE, 0);
++    g_object_unref(bottom_box);
+   }
+ 
+   /* girara events */
+@@ -516,6 +528,7 @@
+   }
+ 
+   document_close(zathura, false);
++  g_clear_pointer(&zathura->global.page_history, g_hash_table_unref);
+ 
+   /* MIME type detection */
+   zathura_content_type_free(zathura->content_type_context);
+@@ -1025,10 +1038,9 @@
+     .position_x = 0,
+     .position_y = 0
+   };
+-  bool known_file = false;
+   if (zathura->database != NULL) {
+     const uint8_t* file_hash = zathura_document_get_hash(document);
+-    known_file = zathura_db_get_fileinfo(zathura->database, file_path, file_hash, &file_info);
++    zathura_db_get_fileinfo(zathura->database, file_path, file_hash, &file_info);
+   }
+ 
+   /* set page offset */
+@@ -1042,9 +1054,12 @@
+       zathura_correct_zoom_value(zathura->ui.session, file_info.zoom));
+ 
+   /* check current page number */
+-  /* if it wasn't specified on the command-line, get it from file_info */
+-  if (page_number == ZATHURA_PAGE_NUMBER_UNSPECIFIED)
+-    page_number = file_info.current_page;
++  /* Unspecified pages use this window's in-memory history. */
++  if (page_number == ZATHURA_PAGE_NUMBER_UNSPECIFIED) {
++    /* Ignore disk history: a new window starts at page one. */
++    gpointer saved = g_hash_table_lookup(zathura->global.page_history, file_path);
++    page_number = saved == NULL ? 0 : (int)(GPOINTER_TO_UINT(saved) - 1);
++  }
+   if (page_number < 0)
+     page_number += number_of_pages;
+   if ((unsigned)page_number > number_of_pages) {
+@@ -1069,9 +1084,10 @@
+     zathura_document_set_current_page_number(document, 0);
+   }
+ 
+-  /* apply open adjustment */
++  /* Keep saved zoom on reload; new opens use the session fit choice. */
+   char* adjust_open = "best-fit";
+-  if (known_file == false && girara_setting_get(zathura->ui.session, "adjust-open", &(adjust_open)) == true) {
++  if (zathura->file_monitor.monitor == NULL &&
++      girara_setting_get(zathura->ui.session, "adjust-open", &(adjust_open)) == true) {
+     if (g_strcmp0(adjust_open, "best-fit") == 0) {
+       zathura_document_set_adjust_mode(document, ZATHURA_ADJUST_BESTFIT);
+     } else if (g_strcmp0(adjust_open, "width") == 0) {
+@@ -1430,6 +1446,11 @@
+   if (zathura == NULL || zathura->document == NULL) {
+     return false;
+   }
++
++  /* Remember this PDF in this window, without persisting the navigation state. */
++  g_hash_table_insert(zathura->global.page_history,
++      g_strdup(zathura_document_get_path(zathura->document)),
++      GUINT_TO_POINTER(zathura_document_get_current_page_number(zathura->document) + 1));
+ 
+   /* reset window icon */
+   if (zathura->ui.session != NULL && zathura->window_icon_render_request != NULL) {
+--- a/zathura/zathura.h
++++ b/zathura/zathura.h
+@@ -146,6 +146,7 @@
+     girara_list_t* marks; /**< Marker */
+     char** arguments; /**> Arguments that were passed at startup */
+     zathura_sandbox_t sandbox; /**< Sandbox mode */
++    GHashTable* page_history; /**< Page positions for this window only */
+   } global;
+ 
+   struct
+--- a/zathura/shortcuts.c
++++ b/zathura/shortcuts.c
+@@ -106,6 +106,12 @@
+   } else {
+     girara_debug("Setting adjust mode to: %d", argument->n);
+ 
++    /* Carry the selected fit mode to the next/previous PDF. */
++    if (argument->n == ZATHURA_ADJUST_BESTFIT) {
++      girara_setting_set(session, "adjust-open", "best-fit");
++    } else if (argument->n == ZATHURA_ADJUST_WIDTH) {
++      girara_setting_set(session, "adjust-open", "width");
++    }
+     zathura_document_set_adjust_mode(zathura->document, argument->n);
+     adjust_view(zathura);
+   }
+@@ -1429,6 +1435,8 @@
+   g_return_val_if_fail(argument != NULL, false);
+   g_return_val_if_fail(zathura->document != NULL, false);
+ 
++  /* A manual zoom has no fit mode to reuse; prefer width on the next PDF. */
++  girara_setting_set(session, "adjust-open", "width");
+   zathura_document_set_adjust_mode(zathura->document, ZATHURA_ADJUST_NONE);
+ 
+   /* retrieve zoom step value */

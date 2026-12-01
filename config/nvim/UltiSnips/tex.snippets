@@ -136,34 +136,34 @@ endsnippet
 # Sections
 snippet sec "Section"
 \newpage
-\section{${1:${VISUAL:section name}}}%
-\label{sec:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
-
-$0
-endsnippet
-
-snippet sec* "Section"
-\newpage
 \section*{${1:${VISUAL:section name}}}%
 \label{sec:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
 
-${0}
+$0
 endsnippet
+
+# snippet sec* "Section"
+# \newpage
+# \section*{${1:${VISUAL:section name}}}%
+# \label{sec:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
+
+# ${0}
+# endsnippet
 
 
 snippet sub "Subsection"
-\subsection{${1:${VISUAL:subsection name}}}%
+\subsection*{${1:${VISUAL:subsection name}}}%
 \label{sub:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
 
 $0
 endsnippet
 
-snippet sub* "Subsection"
-\subsection*{${1:${VISUAL:subsection name}}}%
-\label{sub:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
+# snippet sub* "Subsection"
+# \subsection*{${1:${VISUAL:subsection name}}}%
+# \label{sub:${2:${1/\\\w+\{(.*?)\}|\\(.)|(\w+)|([^\w\\]+)/(?4:_:\L$1$2$3\E)/ga}}}
 
-${0}
-endsnippet
+# ${0}
+# endsnippet
 
 snippet ssub "Subsubsection"
 \subsubsection{${1:${VISUAL:subsubsection name}}}%
@@ -456,6 +456,10 @@ endsnippet
 
 snippet Cite "cite ref" wA
 \cite{${1}} $0
+endsnippet
+
+snippet pcite "cite ref with paranthesis" wA
+\parencite{${1}} $0
 endsnippet
 
 snippet Pcite "cite page" wA

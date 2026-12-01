@@ -58,6 +58,17 @@ set statusbar-v-padding 0
 set page-padding 1
 set selection-clipboard clipboard
 set scroll-step 50
+# Keep fitting and manual zoom consistent across F11 fullscreen transitions.
+map a adjust_window best-fit
+map s adjust_window width
+map <C-a> adjust_window best-fit
+map <C-s> adjust_window width
+map [fullscreen] a adjust_window best-fit
+map [fullscreen] s adjust_window width
+map [fullscreen] <C-a> adjust_window best-fit
+map [fullscreen] <C-s> adjust_window width
+
+# Keep the original personal bindings.
 map u scroll half-up
 map d scroll half-down
 map D toggle_page_mode
@@ -65,10 +76,14 @@ map r reload
 map R rotate
 map K zoom in
 map J zoom out
+map [fullscreen] K zoom in
+map [fullscreen] J zoom out
 map i recolor
-map n exec "wb-zathura next"
-map p exec "wb-zathura previous"
+
+# Switch PDFs in normal and fullscreen view.
+map <PageDown> exec "wb-zathura next $FILE"
+map <PageUp> exec "wb-zathura previous $FILE"
+map [fullscreen] <PageDown> exec "wb-zathura next $FILE"
+map [fullscreen] <PageUp> exec "wb-zathura previous $FILE"
 map <C-p> print
-unmap s
-map sw adjust_window width
-map se exec "wb-zathura edit"
+map ge exec "wb-zathura edit"
