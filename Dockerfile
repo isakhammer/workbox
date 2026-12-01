@@ -1,7 +1,9 @@
 ARG ZATHURA_BUILD_BASE=ubuntu:24.04
 FROM ${ZATHURA_BUILD_BASE} AS zathura-builder
 ARG ZATHURA_VERSION=0.5.4
-RUN apt-get update -qq \
+RUN find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) \
+         -exec sed -i -E 's@(archive|security)\.ubuntu\.com/ubuntu@azure.archive.ubuntu.com/ubuntu@g' {} + \
+    && apt-get update --error-on=any -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          build-essential meson ninja-build pkg-config gettext libgirara-dev \
          libgtk-3-dev libsqlite3-dev libsynctex-dev libseccomp-dev libmagic-dev libjson-glib-dev \
@@ -14,7 +16,7 @@ RUN case "$ZATHURA_VERSION" in \
       *) echo "Unsupported Zathura version: $ZATHURA_VERSION" >&2; exit 1 ;; \
     esac \
     && curl -fsSL --retry 3 \
-         "https://archive.ubuntu.com/ubuntu/pool/universe/z/zathura/zathura_${ZATHURA_VERSION}.orig.tar.xz" \
+         "https://azure.archive.ubuntu.com/ubuntu/pool/universe/z/zathura/zathura_${ZATHURA_VERSION}.orig.tar.xz" \
          -o /tmp/zathura.tar.xz \
     && echo "$sha256  /tmp/zathura.tar.xz" | sha256sum --check \
     && tar -xf /tmp/zathura.tar.xz --strip-components=1 \
@@ -38,7 +40,9 @@ ENV HOME_DIR=/root
 ARG DEBIAN_FRONTEND=noninteractive
 ARG WORKBOX_EXTRAS=0
 ENV PIP_NO_CACHE_DIR=1
-RUN apt-get update \
+RUN find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) \
+         -exec sed -i -E 's@(archive|security)\.ubuntu\.com/ubuntu@azure.archive.ubuntu.com/ubuntu@g' {} + \
+    && apt-get update --error-on=any \
     && apt-get install -y --no-install-recommends \
          ca-certificates curl git ripgrep fzf fontconfig \
          python3 python3-pip python3-venv \
